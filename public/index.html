@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Radd · the refund agent that shows its work</title>
+<meta name="description" content="Radd (ردّ) is an accountable refund and claims agent. Every decision is typed, scored, logged and reversible.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+<div class="grain" aria-hidden="true"></div>
+<canvas id="mesh" aria-hidden="true"></canvas>
+
+<header class="top">
+  <div class="brand"><span class="ar">ردّ</span><span class="en">Radd</span></div>
+  <nav>
+    <a href="#agent">Agent</a><a href="#ledger">Ledger</a><a href="#orders">Orders</a><a href="#tests">Tests</a>
+  </nav>
+  <div class="pill live"><b></b> deterministic core · no API key</div>
+</header>
+
+<section class="hero">
+  <p class="eyebrow">Agents that act. Systems that answer.</p>
+  <h1><span>Every refund decision,</span><span class="grad">on the record.</span></h1>
+  <p class="lede">Paste any complaint in Arabic or English. Radd classifies it, checks policy rule by rule, gates the action on confidence, moves money through an idempotent API, then <em>re-checks itself</em> and reverses its own mistakes.</p>
+  <div class="stats" id="stats"></div>
+</section>
+
+<main>
+<section id="agent" class="grid">
+  <div class="card intake">
+    <h2><i class="n">01</i> Paste a complaint</h2>
+    <textarea id="msg" dir="auto" placeholder="Order RD-1052. I never opened it, the shirt is too small. Can I get my money back?&#10;&#10;أو اكتب بالعربي: الطلب RD-1042 وصل مكسور وعايز فلوسي"></textarea>
+    <div class="row">
+      <button id="run" class="btn primary">Run the agent <kbd>⌘↵</kbd></button>
+      <button id="clear" class="btn ghost">Reset session</button>
+    </div>
+    <div class="chips" id="chips"></div>
+    <details class="th" open>
+      <summary>Gate thresholds <span>visible, adjustable, logged</span></summary>
+      <div id="thresholds"></div>
+    </details>
+  </div>
+
+  <div class="card pipeline">
+    <h2><i class="n">02</i> Decision pipeline <span id="caseTag" class="tag"></span></h2>
+    <div id="pipe" class="pipe"><div class="empty">Run a complaint to watch four decisions fire, in order.</div></div>
+  </div>
+</section>
+
+<section id="ledger" class="card ledger">
+  <div class="lhead">
+    <h2><i class="n">03</i> Decision ledger</h2>
+    <div class="filters" id="filters"></div>
+  </div>
+  <p class="sub">Every row: type, approach, actor, confidence, evidence, inputs, timestamp. Overrides sit beside the decision they supersede. Reversals are rows, not deletions.</p>
+  <div id="rows" class="rows"></div>
+</section>
+
+<section id="orders" class="card">
+  <h2><i class="n">04</i> Mock order API <span class="tag">the agent's only source of truth</span></h2>
+  <div class="scroll"><table id="otable"></table></div>
+</section>
+
+<section id="tests" class="card">
+  <h2><i class="n">05</i> Test evidence <span class="tag" id="testTag"></span></h2>
+  <div class="actions"><button id="runTests" class="btn primary">Run all tests in this browser</button><button id="audit" class="btn ghost">Audit open refunds</button></div>
+  <div class="scroll"><table id="ttable"></table></div>
+</section>
+</main>
+
+<footer>
+  <span>Radd · built for the StudentChakra Accountable Agents hackathon</span>
+  <span>Core runs with no API key. LLM layer: off.</span>
+</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>
