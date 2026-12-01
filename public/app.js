@@ -2,7 +2,22 @@ import { RaddEngine, DEFAULT_THRESHOLDS, TEST_CASES, runTests } from './engine.m
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-let engine = new RaddEngine();
+let outage = false, llmOn = true, llmOk = null;
+async function groqLlm(text) {
+  if (outage) throw new Error('simulated outage (button in the UI)');
+  const r = await fetch('/api/classify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'classifier endpoint HTTP ' + r.status);
+  llmOk = true; setPill(); return j;
+}
+const makeEngine = () => { const e = new RaddEngine({ llm: groqLlm }); e.useLlm = llmOn; return e; };
+let engine = makeEngine();
+function setPill() {
+  const st = $('#llmState'); const pill = $('#llmPill');
+  pill.classList.toggle('on', llmOn && !outage && llmOk !== false);
+  st.textContent = !llmOn ? 'LLM off · rules only' : outage ? 'LLM outage simulated · rules fallback' : llmOk === false ? 'LLM unreachable · rules fallback' : 'D1 LLM: Groq gpt-oss-20b + rules guard';
+  $('#llmToggle').textContent = 'LLM: ' + (llmOn ? 'on' : 'off'); $('#outage').textContent = outage ? 'End outage' : 'Simulate LLM outage';
+}
 let filter = 'all';
 let activeCase = null;
 const opened = new Set();
@@ -62,9 +77,9 @@ function renderPipeline(c, instant) {
   $('#caseTag').textContent = `${c.id.slice(0, 14)} · ${c.order_id || 'no order'}`;
   const th = c.gate.thresholds;
   const steps = [];
-  steps.push(`<div class="step" style="--c:var(--acc2)"><div class="sh"><span class="badge">D1</span><b>Intent</b><span class="badge b-model">structured model</span><span class="tag">${esc(c.intent.intent)} · ${c.intent.confidence}</span></div>
+  steps.push(`<div class="step" style="--c:var(--acc2)"><div class="sh"><span class="badge">D1</span><b>Intent</b><span class="badge ${c.intent.approach.startsWith('llm') ? 'b-llm' : 'b-model'}">${esc(c.intent.approach.replace('structured_model', 'rules classifier'))}</span><span class="tag">${esc(c.intent.intent)} · ${c.intent.confidence}</span></div>
     ${meter(c.intent.confidence, th)}
-    <div class="sbody">Evidence: <span class="ev">${c.intent.evidence_span ? '“' + esc(c.intent.evidence_span) + '”' : 'none found'}</span><br>Matched: ${c.intent.matched_terms.map(esc).join(', ') || '—'}</div></div>`);
+    <div class="sbody">Evidence: <span class="ev">${c.intent.evidence_span ? '“' + esc(c.intent.evidence_span) + '”' : 'none found'}</span><br>Matched: ${c.intent.matched_terms.map(esc).join(', ') || '—'}${c.intent.rules_intent ? `<br>Rules cross-check: ${esc(c.intent.rules_intent)} (${c.intent.rules_confidence})` : ''}${(c.intent.llm_adjustments || []).map((a) => `<br><span class="ev">guard: ${esc(a)}</span>`).join('')}</div></div>`);
   steps.push(`<div class="step" style="--c:#4aa8ff"><div class="sh"><span class="badge">D2</span><b>Policy</b><span class="badge b-rules">deterministic rules</span><span class="tag">${c.policy.rules.filter((r) => r.verdict === 'pass').length}/${c.policy.rules.length} pass</span></div>
     <div class="rules">${c.policy.rules.map((r) => `<div class="rule ${r.verdict}"><code>${r.id}</code><div>${esc(r.label)}<small>input ${esc(r.input)} · observed <b>${esc(r.observed)}</b> · expected ${esc(r.expected)}${r.note ? ' · ' + esc(r.note) : ''}</small></div><span class="v">${r.verdict.toUpperCase()}</span></div>`).join('')}</div></div>`);
   const gateAction = c.overrides.length ? c.overrides[c.overrides.length - 1].action : c.gate.action;
@@ -87,7 +102,7 @@ function renderPipeline(c, instant) {
 }
 
 function renderLedger(scroll) {
-  const types = ['all', 'intent', 'policy', 'gate', 'action', 'verification', 'reversal', 'override'];
+  const types = ['all', 'llm', 'intent', 'policy', 'gate', 'action', 'verification', 'reversal', 'override'];
   $('#filters').innerHTML = types.map((t) => `<button class="f ${filter === t ? 'on' : ''}" data-f="${t}">${t}</button>`).join('');
   $('#filters').querySelectorAll('button').forEach((b) => b.onclick = () => { filter = b.dataset.f; renderLedger(false); });
   const cases = engine.cases.slice(0, 12).map((c) => `<div class="casebar"><span class="badge">${esc(c.id.slice(0, 12))}</span><span class="msg" dir="auto" title="${esc(c.input_text)}">${esc(c.input_text)}</span><span class="badge ${c.status.startsWith('reversed') ? 'b-bad' : ''}">${esc(c.status.replace(/_/g, ' '))}</span>
@@ -96,7 +111,7 @@ function renderLedger(scroll) {
     <select data-ov="${c.id}"><option value="">Override…</option><option value="auto_approve">→ auto approve</option><option value="request_more_info">→ request info</option><option value="escalate">→ escalate</option></select></div>`).join('');
   const rows = engine.ledger.slice().reverse().filter((r) => filter === 'all' || r.type === filter).slice(0, 80).map((r) => {
     const det = JSON.stringify({ inputs: r.inputs, payload: r.payload }, null, 1);
-    return `<div class="lr t-${r.type} ${opened.has(r.id) ? 'open' : ''}" data-id="${r.id}"><div class="lm"><span class="badge">#${r.seq}</span><span class="badge ${r.approach === 'human' ? 'b-human' : r.approach === 'structured_model' ? 'b-model' : r.approach.includes('gate') ? 'b-gate' : 'b-rules'}">${esc(r.type)} · ${esc(r.approach)}</span><span class="sum">${esc(r.summary)}</span><span class="meta">actor ${esc(r.actor)}${r.confidence != null ? ' · conf ' + r.confidence : ''} · ${r.ts.slice(11, 19)}</span></div>
+    return `<div class="lr t-${r.type} ${opened.has(r.id) ? 'open' : ''}" data-id="${r.id}"><div class="lm"><span class="badge">#${r.seq}</span><span class="badge ${r.approach === 'human' ? 'b-human' : r.approach === 'structured_model' ? 'b-model' : r.approach.startsWith('llm') ? 'b-llm' : r.approach.includes('gate') ? 'b-gate' : 'b-rules'}">${esc(r.type)} · ${esc(r.approach)}</span><span class="sum">${esc(r.summary)}</span><span class="meta">actor ${esc(r.actor)}${r.confidence != null ? ' · conf ' + r.confidence : ''} · ${r.ts.slice(11, 19)}</span></div>
       <div class="ldet">${r.evidence ? 'evidence: <span class="ev">“' + esc(r.evidence) + '”</span>\n' : ''}case ${esc(r.case_id || '—')} · id ${esc(r.id)}\n${esc(det)}</div></div>`;
   }).join('');
   $('#rows').innerHTML = `<div class="cases">${cases}</div>` + (rows || '<div class="empty">Ledger is empty.</div>');
@@ -143,20 +158,12 @@ $('#chips').innerHTML = SAMPLES.map((s, i) => `<button class="chip ${s.trap ? 't
 $('#chips').querySelectorAll('button').forEach((b) => b.onclick = () => { const s = SAMPLES[b.dataset.i]; $('#msg').value = s.text; run(s.text); });
 $('#run').onclick = () => run();
 $('#msg').addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') run(); });
-$('#clear').onclick = () => { engine = new RaddEngine(); activeCase = null; renderThresholds(); renderPipeline(null); renderLedger(); renderOrders(); toast('Session reset'); };
+$('#clear').onclick = () => { engine = makeEngine(); activeCase = null; renderThresholds(); renderPipeline(null); renderLedger(); renderOrders(); toast('Session reset'); };
 $('#runTests').onclick = testsUI;
+$('#llmToggle').onclick = () => { llmOn = !llmOn; engine.useLlm = llmOn; setPill(); toast(llmOn ? 'LLM layer on' : 'LLM off, rules only'); };
+$('#outage').onclick = () => { outage = !outage; setPill(); toast(outage ? 'Outage simulated. Run a complaint to see the fallback.' : 'Outage ended'); };
 $('#audit').onclick = () => { const a = engine.audit(); toast(a.findings.length ? `${a.findings.length} refund(s) fail the audit` : `Audited ${a.scanned} refunds: clean`); };
 
-renderThresholds(); renderPipeline(null); renderLedger(); renderOrders(); testsUI();
+renderThresholds(); renderPipeline(null); renderLedger(); renderOrders(); testsUI(); setPill();
+fetch('/api/classify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'ping refund' }) }).then((r) => { llmOk = r.ok; setPill(); }).catch(() => { llmOk = false; setPill(); });
 
-/* background mesh */
-const cv = $('#mesh'), cx = cv.getContext('2d'); let W, H, pts = [];
-function size() { W = cv.width = innerWidth; H = cv.height = innerHeight; pts = Array.from({ length: Math.min(70, Math.floor(W / 22)) }, () => ({ x: Math.random() * W, y: Math.random() * H, vx: (Math.random() - .5) * .25, vy: (Math.random() - .5) * .25 })); }
-size(); addEventListener('resize', size);
-(function tick() {
-  cx.clearRect(0, 0, W, H);
-  for (const p of pts) { p.x += p.vx; p.y += p.vy; if (p.x < 0 || p.x > W) p.vx *= -1; if (p.y < 0 || p.y > H) p.vy *= -1; }
-  for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) { const d = Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y); if (d < 140) { cx.strokeStyle = `rgba(124,245,200,${(1 - d / 140) * .16})`; cx.beginPath(); cx.moveTo(pts[i].x, pts[i].y); cx.lineTo(pts[j].x, pts[j].y); cx.stroke(); } }
-  for (const p of pts) { cx.fillStyle = 'rgba(139,123,255,.5)'; cx.fillRect(p.x, p.y, 1.6, 1.6); }
-  requestAnimationFrame(tick);
-})();

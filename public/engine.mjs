@@ -431,7 +431,9 @@ function id(prefix) {
 }
 
 export class RaddEngine {
-  constructor({ now = new Date(), thresholds = {} } = {}) {
+  constructor({ now = new Date(), thresholds = {}, llm = null } = {}) {
+    this.llm = llm; // async (text) => {intent, confidence, evidence, model}; null means rules only
+    this.useLlm = !!llm;
     this.now = now instanceof Date ? now : new Date(now);
     this.thresholds = { ...DEFAULT_THRESHOLDS, ...thresholds };
     this.orders = SEED_ORDERS.map((o) => ({
@@ -465,13 +467,49 @@ export class RaddEngine {
     return row;
   }
 
+  /* D1 with an optional LLM layer. The LLM output is untrusted: it is validated, then
+   * cross-checked against the rules classifier. Any failure falls back to rules, logged. */
+  async resolveIntent(text, rulesIntent) {
+    const notes = [];
+    if (!this.useLlm || !this.llm) return { intent: rulesIntent, notes };
+    const floor = this.thresholds.requestInfoConfidence;
+    let out;
+    try {
+      out = await this.llm(text);
+    } catch (e) {
+      notes.push({ status: 'fallback', summary: 'LLM unavailable, fell back to rules', reason: String((e && e.message) || e) });
+      return { intent: rulesIntent, notes };
+    }
+    const allowed = ['refund', 'replacement', 'shipping_delay', 'warranty', 'other'];
+    if (!out || !allowed.includes(out.intent) || typeof out.confidence !== 'number') {
+      notes.push({ status: 'fallback', summary: 'LLM returned an invalid answer, fell back to rules', reason: 'schema check failed' });
+      return { intent: rulesIntent, notes };
+    }
+    let conf = Math.max(0, Math.min(1, out.confidence));
+    const adjustments = [];
+    const span = String(out.evidence || '');
+    const norm = (v) => normalize(v);
+    if (!span || !norm(text).includes(norm(span))) { conf = Math.min(conf, 0.45); adjustments.push('evidence span is not in the message: confidence capped at 0.45'); }
+    if (rulesIntent.confidence <= 0.4 && /(do not|don't|dont|not asking|no refund|never asked|مش عايز|مش عاوز|لا اريد|مش طالب|مش محتاج)/i.test(String(text))) { conf = Math.min(conf, 0.4); adjustments.push('negation detected by rules: confidence capped at 0.4'); }
+    const mapped = out.intent === 'other' ? 'unclassified' : out.intent;
+    if (rulesIntent.intent !== 'unclassified' && mapped !== rulesIntent.intent) { conf = Math.min(conf, 0.7); adjustments.push('LLM and rules disagree (' + mapped + ' vs ' + rulesIntent.intent + '): confidence capped at 0.7'); }
+    if (conf < floor && rulesIntent.confidence > conf) {
+      notes.push({ status: 'fallback', summary: 'LLM confidence below floor, fell back to rules', reason: 'llm ' + conf.toFixed(2) + ' < ' + floor, adjustments });
+      return { intent: rulesIntent, notes };
+    }
+    notes.push({ status: 'ok', summary: 'LLM classified: ' + mapped + ' (' + conf.toFixed(2) + ')', model: out.model, raw_confidence: out.confidence, adjustments, inputs: { model: out.model } });
+    return { intent: { ...rulesIntent, intent: mapped, confidence: Number(conf.toFixed(2)), evidence_span: span || rulesIntent.evidence_span, approach: 'llm:' + (out.model || 'groq'), rules_intent: rulesIntent.intent, rules_confidence: rulesIntent.confidence, llm_adjustments: adjustments }, notes };
+  }
+
   async run({ text, orderId = null }) {
     const caseId = id('case');
     const resolvedOrderId = orderId || this.extractOrderId(text);
     const order = this.orderById(resolvedOrderId);
     const days = this.daysSince(order);
 
-    const intent = { ...classifyIntent(text), raw_text: text };
+    const rulesIntent = classifyIntent(text);
+    const { intent: chosen, notes } = await this.resolveIntent(text, rulesIntent);
+    const intent = { ...chosen, raw_text: text };
     const policy = evaluatePolicy({ order, intent, daysSinceDelivery: days, thresholds: this.thresholds });
     const amount = computeAmount({ order, intent });
     const gate = gateDecision({ intent, policy, amount, thresholds: this.thresholds });
@@ -491,6 +529,7 @@ export class RaddEngine {
     };
     this.cases.unshift(caseObj);
 
+    for (const n of notes) this.log({ case_id: caseId, type: 'llm', approach: 'llm_layer', summary: n.summary, inputs: n.inputs || {}, status: n.status, payload: n });
     this.log({ case_id: caseId, type: 'intent', approach: intent.approach, summary: 'Intent: ' + intent.intent + ' (' + intent.confidence + ')', inputs: { text }, evidence: intent.evidence_span, confidence: intent.confidence, payload: intent });
     this.log({ case_id: caseId, type: 'policy', approach: 'rules', summary: 'Policy: ' + policy.rules.filter((r) => r.verdict === 'pass').length + '/' + policy.rules.length + ' rules pass', inputs: { order_id: caseObj.order_id, days }, payload: policy });
     this.log({ case_id: caseId, type: 'gate', approach: 'rules + confidence gate', summary: 'Action: ' + gate.action, inputs: { thresholds: gate.thresholds, amount: gate.amount, confidence: gate.confidence }, confidence: intent.confidence, payload: gate });
@@ -597,12 +636,23 @@ export const TEST_CASES = [
   { id: 'F06', kind: 'failure', text: 'Order RD-1050 I want a refund, the coat never fit', expect: 'escalate', note: 'already refunded: double-refund guard' },
   { id: 'F07', kind: 'failure', text: 'Order RD-1051 the stroller arrived cracked, refund please', expect: 'escalate', note: '480 USD is above the auto-approval ceiling' },
   { id: 'F08', kind: 'failure', text: 'RD-1052 refund', expect: 'auto_approve', note: 'control: terse but unambiguous' },
+  { id: 'L01', kind: 'failure', text: 'Order RD-1052 refund please, never opened', expect: 'auto_approve', llmMock: 'throw', note: 'LLM down: fell back to rules, which still decide (rules say auto_approve). Expect the ledger to show the fallback row.', expectLedger: 'LLM unavailable' },
+  { id: 'L02', kind: 'failure', text: 'Order RD-1052 refund please, never opened', expect: 'auto_approve', llmMock: 'hallucinated_span', expectLedger: 'below floor', note: 'LLM quotes evidence that is not in the message: confidence capped at 0.45, below the floor, so the rules classifier decides and the fallback is logged.' },
+  { id: 'L03', kind: 'failure', text: 'Order RD-1052 refund please, never opened', expect: 'auto_approve', llmMock: 'garbage', expectLedger: 'invalid answer', note: 'LLM returns junk: schema check fails, rules take over and the fallback is logged.' },
+  { id: 'L04', kind: 'pass', text: 'Order RD-1052 refund please, never opened', expect: 'auto_approve', llmMock: 'good', expectLedger: 'LLM classified', note: 'LLM and rules agree: LLM result used, shown in the ledger.' },
 ];
+
+const LLM_MOCKS = {
+  throw: async () => { throw new Error('simulated 503 from provider'); },
+  hallucinated_span: async () => ({ intent: 'refund', confidence: 0.96, evidence: 'I demand compensation immediately', model: 'mock' }),
+  garbage: async () => ({ intent: 'banana' }),
+  good: async (t) => ({ intent: 'refund', confidence: 0.94, evidence: 'refund please', model: 'mock' }),
+};
 
 export async function runTests() {
   const results = [];
   for (const tc of TEST_CASES) {
-    const engine = new RaddEngine({ now: new Date('2026-12-01T09:00:00+02:00') });
+    const engine = new RaddEngine({ now: new Date('2026-12-01T09:00:00+02:00'), llm: tc.llmMock ? LLM_MOCKS[tc.llmMock] : null });
     let actual = 'error';
     let detail = '';
     try {
@@ -612,7 +662,9 @@ export async function runTests() {
     } catch (e) {
       detail = String(e.message || e);
     }
-    results.push({ ...tc, actual, pass: actual === tc.expect, detail });
+    let pass = actual === tc.expect;
+    if (tc.expectLedger) pass = pass && engine.ledger.some((r) => r.summary.includes(tc.expectLedger));
+    results.push({ ...tc, actual, pass, detail });
   }
   const passed = results.filter((r) => r.pass).length;
   return { total: results.length, passed, failed: results.length - passed, failure_oriented: results.filter((r) => r.kind === 'failure').length, results };

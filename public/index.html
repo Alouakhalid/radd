@@ -5,25 +5,29 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Radd · the refund agent that shows its work</title>
 <meta name="description" content="Radd (ردّ) is an accountable refund and claims agent. Every decision is typed, scored, logged and reversible.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@900&display=swap">
 <link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%278%27 fill=%27%23ef233c%27/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
 </head>
 <body>
-<div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
-<div class="grain" aria-hidden="true"></div>
-<canvas id="mesh" aria-hidden="true"></canvas>
+<div class="stars" aria-hidden="true"><i class="s1"></i><i class="s2"></i><i class="s3"></i></div>
+<div class="glow" aria-hidden="true"></div>
+<div class="gradient-blur" aria-hidden="true"></div>
 
 <header class="top">
   <div class="brand"><span class="ar">ردّ</span><span class="en">Radd</span></div>
   <nav>
     <a href="#agent">Agent</a><a href="#ledger">Ledger</a><a href="#orders">Orders</a><a href="#tests">Tests</a>
   </nav>
-  <div class="pill live"><b></b> deterministic core · no API key</div>
+  <div class="pill" id="llmPill"><b></b><span id="llmState">checking LLM…</span></div>
 </header>
 
 <section class="hero">
   <p class="eyebrow">Agents that act. Systems that answer.</p>
-  <h1><span>Every refund decision,</span><span class="grad">on the record.</span></h1>
-  <p class="lede">Paste any complaint in Arabic or English. Radd classifies it, checks policy rule by rule, gates the action on confidence, moves money through an idempotent API, then <em>re-checks itself</em> and reverses its own mistakes.</p>
+  <h1><span class="stroke">Every refund decision,</span><span class="red">on the record.</span></h1>
+  <p class="lede">Paste a complaint in Arabic or English. Radd reads it with an LLM, checks policy rule by rule, gates the action on confidence, moves money through an idempotent API, then <em>re-checks itself</em> and reverses its own mistakes.</p>
+  <div class="hero-cta"><a class="shiny btn" href="#agent">Try the agent</a><a class="btn ghost" href="#ledger">See the ledger</a></div>
   <div class="stats" id="stats"></div>
 </section>
 
@@ -35,6 +39,8 @@
     <div class="row">
       <button id="run" class="btn primary">Run the agent <kbd>⌘↵</kbd></button>
       <button id="clear" class="btn ghost">Reset session</button>
+      <button id="llmToggle" class="btn ghost sm">LLM: on</button>
+      <button id="outage" class="btn ghost sm">Simulate LLM outage</button>
     </div>
     <div class="chips" id="chips"></div>
     <details class="th" open>
@@ -72,7 +78,7 @@
 
 <footer>
   <span>Radd · built for the StudentChakra Accountable Agents hackathon</span>
-  <span>Core runs with no API key. LLM layer: off.</span>
+  <span>D1 uses Groq (server-side) with a rules fallback. D2 to D4 are deterministic.</span>
 </footer>
 <script type="module" src="app.js"></script>
 </body>
