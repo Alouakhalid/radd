@@ -11,6 +11,10 @@
 ![LLM](https://img.shields.io/badge/D1%20LLM-Groq%20gpt--oss--20b%20%2B%20rules%20fallback-7aa7ff?style=for-the-badge)
 ![Cost](https://img.shields.io/badge/hosting-free%20plan-lightgrey?style=for-the-badge)
 
+<img src="docs/stickman.gif" alt="A 3D stickman walks a complaint into the decision gate, the gate approves it, the verifier reverses it, and the stickman walks back" width="880">
+
+<sub>Live 3D scene (Three.js, rigged stickman). A complaint walks in, D3 approves, D4 catches the contradiction and reverses it, and the stickman walks it back. Same loop plays at the top of the live site.</sub>
+
 StudentChakra hackathon: **Agents that act. Systems that answer.** (Accountable Agents)
 Track 04, Community & operations: *Messages nobody answers.*
 
@@ -73,6 +77,7 @@ D4  Verifier ───── re-checks the executed action against the order rec
 |---|---|
 | `public/engine.mjs` | All logic: D1 to D4, mock order API, ledger, tests. Runs in the browser and Node. |
 | `functions/api/classify.js` | D1 LLM call (Groq), server-side, 7 s timeout. |
+| `public/stickman.js` | The hero scene: procedurally rigged 3D stickman in Three.js (vendored in `public/vendor`). Pauses off-screen, caps pixel ratio, still frame under reduced-motion. |
 | `public/app.js`, `index.html`, `style.css` | UI. Visual direction from Superdesign's *Red Noir Style*. |
 | `tests/run.mjs` | Runnable test file that prints the results table below. |
 

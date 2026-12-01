@@ -167,3 +167,5 @@ $('#audit').onclick = () => { const a = engine.audit(); toast(a.findings.length 
 renderThresholds(); renderPipeline(null); renderLedger(); renderOrders(); testsUI(); setPill();
 fetch('/api/classify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'ping refund' }) }).then((r) => { llmOk = r.ok; setPill(); }).catch(() => { llmOk = false; setPill(); });
 
+
+import('./stickman.js').then((m) => m.startStage(document.getElementById('stage'))).catch((e) => { const s = document.querySelector('.stage'); if (s) s.hidden = true; console.warn('3D stage unavailable', e); });
