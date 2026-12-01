@@ -5,6 +5,8 @@ Live: https://radd-refund-agent.pages.dev/ · Hackathon: Agents that act. System
 ## Problem
 A one-person online shop gets refund and complaint messages in Arabic, English and a mix of both. Nobody answers them fast, and when someone does, the reasoning is lost: why was this one refunded and that one refused? Radd reads a free-typed complaint, decides, acts on a mock order API, and writes every step to a ledger a human can audit, override and undo.
 
+Demo video (captions burned in, 60s): https://radd-refund-agent.pages.dev/demo.mp4 (also `public/demo.mp4` in this repo).
+
 Try it: open the live URL, paste any complaint (or tap a sample chip, including the red "trap" chips), and watch four decisions fire in order. No API key is used. The core is deterministic code, so results are reproducible. The LLM layer is off and not required (see Limitations).
 
 ## Architecture
